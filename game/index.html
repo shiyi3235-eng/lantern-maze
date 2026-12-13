@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern Maze — find the keys, light the way out</title>
+<style>
+  :root{
+    --bg:#0d1020; --panel:#171b31; --panel2:#1f2442; --ink:#f2ead8; --muted:#a9aed0;
+    --gold:#f5c451; --teal:#39d0c4; --rose:#ff7a90; --line:#2c3260;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1100px 700px at 70% -10%,#26306b 0,var(--bg) 55%);
+       color:var(--ink);font-family:ui-rounded,"Segoe UI",system-ui,sans-serif;min-height:100vh}
+  header{display:flex;align-items:baseline;gap:14px;padding:18px 26px 6px;flex-wrap:wrap}
+  h1{margin:0;font-size:30px;letter-spacing:.5px}
+  h1 .lantern{color:var(--gold)}
+  .tag{color:var(--muted);font-size:14px}
+  main{display:flex;gap:18px;padding:14px 26px 26px;align-items:flex-start;flex-wrap:wrap}
+  .stage{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px;
+         box-shadow:0 18px 50px rgba(0,0,0,.45)}
+  canvas#board{display:block;border-radius:12px;background:#10142a;max-width:92vw;height:auto}
+  aside{width:300px;display:flex;flex-direction:column;gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+  .card h2{margin:0 0 10px;font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--muted)}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .stat{background:var(--panel2);border-radius:10px;padding:8px 10px}
+  .stat b{display:block;font-size:20px}
+  .stat span{font-size:11px;color:var(--muted);letter-spacing:1px;text-transform:uppercase}
+  .keys{font-size:22px;letter-spacing:6px}
+  .keys .got{color:var(--gold)} .keys .miss{color:#454b7d}
+  button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:10px;
+         padding:9px 13px;font-size:14px;cursor:pointer}
+  button:hover{border-color:var(--gold);color:var(--gold)}
+  button.primary{background:var(--gold);color:#241a02;border-color:var(--gold);font-weight:700}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  select{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px}
+  canvas#minimap{display:block;width:100%;border-radius:10px;background:#10142a}
+  .help{color:var(--muted);font-size:13px;line-height:1.55}
+  kbd{background:#0b0e1e;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:12px}
+  #banner{min-height:22px;font-weight:600;color:var(--teal)}
+  #banner.warn{color:var(--rose)}
+  .overlay{position:fixed;inset:0;background:rgba(6,8,20,.72);display:none;place-items:center;z-index:5}
+  .overlay.show{display:grid}
+  .sheet{background:var(--panel);border:1px solid var(--gold);border-radius:20px;padding:30px 38px;text-align:center;
+         box-shadow:0 30px 80px rgba(0,0,0,.6)}
+  .sheet h2{margin:0 0 8px;font-size:34px;color:var(--gold)}
+  .sheet p{color:var(--muted);margin:6px 0 18px;line-height:1.6}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="lantern">🏮</span> Lantern Maze</h1>
+  <div class="tag">Carry the lantern. Gather the three brass keys. The gate only opens for a lit path.</div>
+</header>
+<main>
+  <section class="stage"><canvas id="board" width="720" height="720" aria-label="Maze board"></canvas></section>
+  <aside>
+    <div class="card">
+      <h2>Run</h2>
+      <div class="stats">
+        <div class="stat"><b id="level">1</b><span>Level</span></div>
+        <div class="stat"><b id="time">0:00</b><span>Time</span></div>
+        <div class="stat"><b id="moves">0</b><span>Steps</span></div>
+        <div class="stat"><b id="score">0</b><span>Score</span></div>
+      </div>
+      <p class="keys" id="keys" aria-label="Keys collected"></p>
+      <div id="banner">Find the three keys, then reach the gate.</div>
+    </div>
+    <div class="card">
+      <h2>Map — fills as you explore</h2>
+      <canvas id="minimap" width="268" height="268" aria-label="Explored map"></canvas>
+    </div>
+    <div class="card">
+      <h2>Controls</h2>
+      <div class="row">
+        <select id="difficulty" aria-label="Difficulty">
+          <option value="15">Stroll · 15×15</option>
+          <option value="21" selected>Wander · 21×21</option>
+          <option value="29">Expedition · 29×29</option>
+        </select>
+        <button id="newGame" class="primary">New maze</button>
+        <button id="hint">Hint (3)</button>
+        <button id="sound">Sound: on</button>
+      </div>
+      <p class="help">Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys, or click a neighbouring
+      tile. The lantern lights only what is near — the map remembers everywhere you have been.
+      Gems are worth 50. A hint traces the next stretch of the true path, three times per maze.</p>
+    </div>
+  </aside>
+</main>
+<div class="overlay" id="overlay">
+  <div class="sheet">
+    <h2>The gate swings open</h2>
+    <p id="summary"></p>
+    <button class="primary" id="nextLevel">Next level →</button>
+  </div>
+</div>
+<script>
+"use strict";
+/* Lantern Maze — an original, offline, single-file maze game.
+   Procedural perfect mazes (recursive backtracker), lantern fog-of-war,
+   an explored-tile minimap, three keys gating the exit, gems, hints,
+   a timed + counted run, and levels that grow. No network, no assets. */
+
+const $ = id => document.getElementById(id);
+const board = $("board"), bctx = board.getContext("2d");
+const mini = $("minimap"), mctx = mini.getContext("2d");
+
+let size = 21;            // cells per side (odd)
+let grid = [];            // 1 = wall, 0 = floor; (2*size+1) tiles
+let player = {x:1, y:1}, exit = {x:1, y:1};
+let keys = [], gems = [], explored = new Set(), hintPath = [];
+let level = 1, moves = 0, score = 0, hintsLeft = 3, startedAt = 0, elapsed = 0, timer = null, won = false;
+let soundOn = true, audio = null;
+
+const keyOf = (x,y) => x + "," + y;
+const inBounds = (x,y) => x >= 0 && y >= 0 && x < grid.length && y < grid.length;
+const isFloor = (x,y) => inBounds(x,y) && grid[y][x] === 0;
+
+function mulberry(seed){ return function(){ seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+  let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+function generate(seed){
+  const rand = mulberry(seed);
+  const n = size, dim = 2*n + 1;
+  grid = Array.from({length:dim}, () => Array(dim).fill(1));
+  const stack = [[0,0]], seen = new Set(["0,0"]);
+  grid[1][1] = 0;
+  while (stack.length){
+    const [cx,cy] = stack[stack.length-1];
+    const next = [[1,0],[-1,0],[0,1],[0,-1]]
+      .map(([dx,dy]) => [cx+dx, cy+dy, dx, dy])
+      .filter(([nx,ny]) => nx>=0 && ny>=0 && nx<n && ny<n && !seen.has(nx+","+ny));
+    if (!next.length){ stack.pop(); continue; }
+    const [nx,ny,dx,dy] = next[Math.floor(rand()*next.length)];
+    grid[2*cy+1+dy][2*cx+1+dx] = 0;      // knock the wall between
+    grid[2*ny+1][2*nx+1] = 0;
+    seen.add(nx+","+ny); stack.push([nx,ny]);
+  }
+  player = {x:1, y:1};
+  exit = {x:dim-2, y:dim-2};
+  // Scatter keys and gems on floor tiles far from the start.
+  const floors = [];
+  for (let y=1;y<dim-1;y++) for (let x=1;x<dim-1;x++)
+    if (grid[y][x]===0 && Math.abs(x-1)+Math.abs(y-1) > size) floors.push({x,y});
+  const pick = () => floors.splice(Math.floor(rand()*floors.length),1)[0];
+  keys = [pick(), pick(), pick()].map(p => ({...p, got:false}));
+  gems = Array.from({length: Math.max(4, size>>2)}, () => ({...pick(), got:false}));
+  explored = new Set(); hintPath = []; moves = 0; hintsLeft = 3; won = false; elapsed = 0;
+  markExplored();
+}
+
+function markExplored(){
+  const R = 4;
+  for (let y=player.y-R; y<=player.y+R; y++)
+    for (let x=player.x-R; x<=player.x+R; x++)
+      if (inBounds(x,y) && (x-player.x)**2 + (y-player.y)**2 <= R*R) explored.add(keyOf(x,y));
+}
+
+function bfsPath(from, to){
+  const prev = new Map([[keyOf(from.x,from.y), null]]), q = [from];
+  while (q.length){
+    const c = q.shift();
+    if (c.x===to.x && c.y===to.y){
+      const path = []; let k = keyOf(c.x,c.y);
+      while (k){ const [x,y] = k.split(",").map(Number); path.unshift({x,y}); k = prev.get(k); }
+      return path;
+    }
+    for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const nx=c.x+dx, ny=c.y+dy, k=keyOf(nx,ny);
+      if (isFloor(nx,ny) && !prev.has(k)){ prev.set(k, keyOf(c.x,c.y)); q.push({x:nx,y:ny}); }
+    }
+  }
+  return [];
+}
+
+function beep(freq, dur=0.09, type="sine"){
+  if (!soundOn) return;
+  try{
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.12, audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + dur);
+    o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + dur);
+  }catch(e){ /* sound is optional */ }
+}
+
+function banner(msg, warn=false){ const b=$("banner"); b.textContent=msg; b.className = warn ? "warn" : ""; }
+
+function move(dx, dy){
+  if (won) return;
+  const nx = player.x+dx, ny = player.y+dy;
+  if (!isFloor(nx,ny)){ beep(140, .06, "square"); return; }
+  player = {x:nx, y:ny}; moves++; hintPath = [];
+  if (!startedAt){ startedAt = Date.now();
+    timer = setInterval(() => { elapsed = (Date.now()-startedAt)/1000; drawHud(); }, 250); }
+  markExplored();
+  for (const k of keys) if (!k.got && k.x===nx && k.y===ny){
+    k.got = true; score += 200; beep(880,.14);
+    const left = keys.filter(k2=>!k2.got).length;
+    banner(left ? `Key taken — ${left} to go.` : "All three keys. The gate will open now.");
+  }
+  for (const g of gems) if (!g.got && g.x===nx && g.y===ny){
+    g.got = true; score += 50; beep(1320,.1); banner("A gem for the lantern oil. +50");
+  }
+  if (nx===exit.x && ny===exit.y){
+    if (keys.every(k=>k.got)) return win();
+    banner("The gate is locked. It wants three brass keys.", true); beep(220,.16,"square");
+  }
+  draw();
+}
+
+function win(){
+  won = true; clearInterval(timer);
+  const bonus = Math.max(0, 600 - Math.floor(elapsed)*2 - moves);
+  score += bonus;
+  beep(660,.16); setTimeout(()=>beep(880,.16),140); setTimeout(()=>beep(1180,.24),300);
+  $("summary").innerHTML =
+    `Level ${level} cleared in <b>${fmtTime(elapsed)}</b> with <b>${moves}</b> steps.<br>` +
+    `Time bonus +${bonus} · Total score <b>${score}</b>`;
+  $("overlay").classList.add("show");
+  draw();
+}
+
+const fmtTime = s => Math.floor(s/60) + ":" + String(Math.floor(s%60)).padStart(2,"0");
+
+function drawHud(){
+  $("level").textContent = level;
+  $("time").textContent = fmtTime(elapsed);
+  $("moves").textContent = moves;
+  $("score").textContent = score;
+  $("keys").innerHTML = keys.map(k =>
+    `<span class="${k.got ? "got" : "miss"}">⚿</span>`).join("");
+  $("hint").textContent = `Hint (${hintsLeft})`;
+}
+
+function draw(){
+  const dim = grid.length, t = board.width / dim;
+  bctx.clearRect(0,0,board.width,board.height);
+  for (let y=0;y<dim;y++) for (let x=0;x<dim;x++){
+    const seenTile = explored.has(keyOf(x,y));
+    const d = Math.hypot(x-player.x, y-player.y);
+    const light = Math.max(0, 1 - d/5.2);
+    if (grid[y][x]===1){
+      bctx.fillStyle = seenTile ? `rgb(${38+70*light},${44+62*light},${92+80*light})` : "#141836";
+    } else {
+      bctx.fillStyle = seenTile ? `rgb(${52+96*light},${46+74*light},${44+30*light})` : "#10142a";
+    }
+    bctx.fillRect(x*t, y*t, Math.ceil(t), Math.ceil(t));
+  }
+  // hint trail
+  bctx.fillStyle = "rgba(57,208,196,.85)";
+  for (const p of hintPath) { bctx.beginPath();
+    bctx.arc((p.x+.5)*t,(p.y+.5)*t,t*.16,0,7); bctx.fill(); }
+  const glyph = (p, ch, color, scale=0.8) => {
+    if (!explored.has(keyOf(p.x,p.y))) return;
+    bctx.fillStyle = color; bctx.font = `${t*scale}px serif`;
+    bctx.textAlign="center"; bctx.textBaseline="middle";
+    bctx.fillText(ch, (p.x+.5)*t, (p.y+.55)*t);
+  };
+  for (const g of gems) if (!g.got) glyph(g, "◆", "#39d0c4", .62);
+  for (const k of keys) if (!k.got) glyph(k, "⚿", "#f5c451", .95);
+  glyph(exit, keys.every(k=>k.got) ? "⛩" : "🔒", "#ff7a90", .9);
+  // lantern glow + player
+  const px=(player.x+.5)*t, py=(player.y+.5)*t;
+  const glow = bctx.createRadialGradient(px,py,t*.2,px,py,t*4.6);
+  glow.addColorStop(0,"rgba(245,196,81,.34)"); glow.addColorStop(1,"rgba(245,196,81,0)");
+  bctx.fillStyle = glow; bctx.fillRect(0,0,board.width,board.height);
+  bctx.font = `${t*1.05}px serif`; bctx.textAlign="center"; bctx.textBaseline="middle";
+  bctx.fillText("🏮", px, py);
+  drawMini(); drawHud();
+}
+
+function drawMini(){
+  const dim = grid.length, t = mini.width / dim;
+  mctx.clearRect(0,0,mini.width,mini.height);
+  for (let y=0;y<dim;y++) for (let x=0;x<dim;x++){
+    if (!explored.has(keyOf(x,y))) continue;
+    mctx.fillStyle = grid[y][x]===1 ? "#39406f" : "#cbb98a";
+    mctx.fillRect(x*t, y*t, Math.ceil(t), Math.ceil(t));
+  }
+  const dot = (p,c,r=2.6)=>{ if(!explored.has(keyOf(p.x,p.y))) return;
+    mctx.fillStyle=c; mctx.beginPath();
+    mctx.arc((p.x+.5)*t,(p.y+.5)*t,r,0,7); mctx.fill(); };
+  for (const k of keys) if (!k.got) dot(k,"#f5c451",3);
+  dot(exit,"#ff7a90",3.4); dot(player,"#ffffff",3.2);
+}
+
+function newGame(keepLevel=false){
+  size = Number($("difficulty").value) + (keepLevel ? Math.min(8, (level-1)*2) : 0);
+  if (size % 2 === 0) size++;
+  clearInterval(timer); startedAt = 0;
+  generate((Date.now() % 2147483647) + level*7919);
+  $("overlay").classList.remove("show");
+  banner("Find the three keys, then reach the gate.");
+  draw();
+}
+
+$("newGame").onclick = () => { level = 1; score = 0; newGame(); };
+$("nextLevel").onclick = () => { level++; newGame(true); };
+$("difficulty").onchange = () => { level = 1; score = 0; newGame(); };
+$("sound").onclick = e => { soundOn = !soundOn; e.target.textContent = "Sound: " + (soundOn?"on":"off"); };
+$("hint").onclick = () => {
+  if (won || hintsLeft <= 0){ banner("No hints left in this maze.", true); return; }
+  const target = keys.find(k=>!k.got) || exit;
+  hintPath = bfsPath(player, target).slice(1, 14);
+  hintsLeft--; beep(990,.1);
+  banner(keys.some(k=>!k.got) ? "The lantern leans toward a key…" : "The lantern leans toward the gate…");
+  draw();
+};
+const DIRS = {arrowup:[0,-1], w:[0,-1], arrowdown:[0,1], s:[0,1],
+              arrowleft:[-1,0], a:[-1,0], arrowright:[1,0], d:[1,0]};
+addEventListener("keydown", e => {
+  const d = DIRS[e.key.toLowerCase()];
+  if (d){ e.preventDefault(); move(d[0], d[1]); }
+});
+board.addEventListener("click", e => {
+  const r = board.getBoundingClientRect(), dim = grid.length;
+  const x = Math.floor((e.clientX-r.left)/r.width*dim);
+  const y = Math.floor((e.clientY-r.top)/r.height*dim);
+  const dx = Math.sign(x-player.x), dy = Math.sign(y-player.y);
+  if (Math.abs(x-player.x)+Math.abs(y-player.y) === 1) move(dx,dy);
+});
+newGame();
+</script>
+</body>
+</html>
